@@ -5,69 +5,16 @@ import urllib.request
 import urllib.error
 from datetime import datetime, timedelta, timezone
 
+from team_names import TEAM_NAMES
+
 API_KEY = os.environ.get("FOOTBALL_DATA_API_KEY", "")
-TEAM_ID = 86  # レアル・マドリード
+TEAM_ID = 86
 JST = timezone(timedelta(hours=9))
 OUTPUT_FILE = "realmadrid.ics"
 MATCH_HOURS = 2
 
-# 英語名 → 略称。表にないチームは英語名のまま出ます。
-TEAM_NAMES = {
-    "Real Madrid CF": "レアル",
-    "FC Barcelona": "バルサ",
-    "Club Atlético de Madrid": "アトレティコ",
-    "Athletic Club": "ビルバオ",
-    "Real Sociedad de Fútbol": "ソシエダ",
-    "Villarreal CF": "ビジャレアル",
-    "Real Betis Balompié": "ベティス",
-    "Sevilla FC": "セビージャ",
-    "Valencia CF": "バレンシア",
-    "RC Celta de Vigo": "セルタ",
-    "RCD Espanyol de Barcelona": "エスパニョール",
-    "Getafe CF": "ヘタフェ",
-    "CA Osasuna": "オサスナ",
-    "Rayo Vallecano de Madrid": "ラージョ",
-    "RCD Mallorca": "マジョルカ",
-    "Girona FC": "ジローナ",
-    "Deportivo Alavés": "アラベス",
-    "Elche CF": "エルチェ",
-    "Levante UD": "レバンテ",
-    "Real Oviedo": "オビエド",
-    "Manchester City FC": "マンC",
-    "Manchester United FC": "マンU",
-    "Liverpool FC": "リバプール",
-    "Arsenal FC": "アーセナル",
-    "Chelsea FC": "チェルシー",
-    "Tottenham Hotspur FC": "トッテナム",
-    "Newcastle United FC": "ニューカッスル",
-    "FC Bayern München": "バイエルン",
-    "Borussia Dortmund": "ドルトムント",
-    "Bayer 04 Leverkusen": "レバークーゼン",
-    "Paris Saint-Germain FC": "PSG",
-    "AS Monaco FC": "モナコ",
-    "Olympique de Marseille": "マルセイユ",
-    "FC Internazionale Milano": "インテル",
-    "AC Milan": "ミラン",
-    "Juventus FC": "ユーベ",
-    "SSC Napoli": "ナポリ",
-    "Atalanta BC": "アタランタ",
-    "SL Benfica": "ベンフィカ",
-    "FC Porto": "ポルト",
-    "Sporting Clube de Portugal": "スポルティング",
-    "AFC Ajax": "アヤックス",
-    "PSV": "PSV",
-    "Club Brugge KV": "ブルージュ",
-    "Galatasaray SK": "ガラタサライ",
-}
-
-
-def get_target_month():
-    now = datetime.now(JST)
-    return now.year, now.month
-
 
 def get_season(year, month):
-    # 8月から新シーズン。7月までは前年開始のシーズン
     if month >= 7:
         return year
     return year - 1
@@ -93,22 +40,17 @@ def fetch_matches(season):
         sys.exit(1)
 
 
-def short_name(name):
-    return TEAM_NAMES.get(name, name)
-
-
 def make_title(match):
     home = match["homeTeam"]
     away = match["awayTeam"]
     if home["id"] == TEAM_ID:
-        opponent = away.get("name") or "未定"
+        name = away.get("name") or "未定"
     else:
-        opponent = home.get("name") or "未定"
-    opponent = short_name(opponent)
-    code = match["competition"]["code"]
-    if code == "CL":
-        return "🆑" + opponent
-    return "⚽️" + opponent
+        name = home.get("name") or "未定"
+    name = TEAM_NAMES.get(name, name)
+    if match["competition"]["code"] == "CL":
+        return "🆑" + name
+    return "⚽️" + name
 
 
 def escape_text(text):
@@ -126,4 +68,46 @@ def build_ics(matches, year, month):
     lines.append("CALSCALE:GREGORIAN")
     lines.append("X-WR-CALNAME:レアル・マドリード")
     lines.append("X-WR-TIMEZONE:Asia/Tokyo")
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%
+    fmt = "%Y%m%dT%H%M%SZ"
+    stamp = datetime.now(timezone.utc).strftime(fmt)
+    count = 0
+    for m in matches:
+        if m.get("status") in ("CANCELLED", "POSTPONED"):
+            continue
+        start_utc = datetime.strptime(
+            m["utcDate"], "%Y-%m-%dT%H:%M:%SZ"
+        ).replace(tzinfo=timezone.utc)
+        start_jst = start_utc.astimezone(JST)
+        if start_jst.year != year or start_jst.month != month:
+            continue
+        end_utc = start_utc + timedelta(hours=MATCH_HOURS)
+        lines.append("BEGIN:VEVENT")
+        lines.append("UID:realmadrid-" + str(m["id"]) + "@realmadrid-calendar")
+        lines.append("DTSTAMP:" + stamp)
+        lines.append("DTSTART:" + start_utc.strftime(fmt))
+        lines.append("DTEND:" + end_utc.strftime(fmt))
+        lines.append("SUMMARY:" + escape_text(make_title(m)))
+        lines.append("END:VEVENT")
+        count += 1
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(lines) + "\r\n", count
+
+
+def main():
+    if not API_KEY:
+        print("APIキーが設定されていません")
+        sys.exit(1)
+    now = datetime.now(JST)
+    season = get_season(now.year, now.month)
+    data = fetch_matches(season)
+    matches = data.get("matches")
+    if matches is None:
+        print("試合データが見つかりません")
+        sys.exit(1)
+    text, count = build_ics(matches, now.year, now.month)
+    with open(OUTPUT_FILE, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    print(str(now.year) + "年" + str(now.month) + "月の試合数:", count)
+
+
+main()
