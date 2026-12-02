@@ -19,6 +19,7 @@ TEAM_NAMES = {
     "Elche CF": "エルチェ",
     "Levante UD": "レバンテ",
     "Real Oviedo": "オビエド",
+    "RC Deportivo La Coruña": "デポルティボ",
     "Manchester City FC": "マンC",
     "Manchester United FC": "マンU",
     "Liverpool FC": "リバプール",
