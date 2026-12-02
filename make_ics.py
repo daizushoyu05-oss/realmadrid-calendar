@@ -83,4 +83,47 @@ def fetch_matches(season):
     )
     req = urllib.request.Request(url, headers={"X-Auth-Token": API_KEY})
     try:
-        with urllib.request.urlop
+        with urllib.request.urlopen(req, timeout=30) as res:
+            return json.loads(res.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        print("取得に失敗しました。HTTPエラー:", e.code)
+        sys.exit(1)
+    except Exception as e:
+        print("取得に失敗しました:", e)
+        sys.exit(1)
+
+
+def short_name(name):
+    return TEAM_NAMES.get(name, name)
+
+
+def make_title(match):
+    home = match["homeTeam"]
+    away = match["awayTeam"]
+    if home["id"] == TEAM_ID:
+        opponent = away.get("name") or "未定"
+    else:
+        opponent = home.get("name") or "未定"
+    opponent = short_name(opponent)
+    code = match["competition"]["code"]
+    if code == "CL":
+        return "🆑" + opponent
+    return "⚽️" + opponent
+
+
+def escape_text(text):
+    text = text.replace("\\", "\\\\")
+    text = text.replace(";", "\\;")
+    text = text.replace(",", "\\,")
+    return text
+
+
+def build_ics(matches, year, month):
+    lines = []
+    lines.append("BEGIN:VCALENDAR")
+    lines.append("VERSION:2.0")
+    lines.append("PRODID:-//realmadrid-calendar//JP")
+    lines.append("CALSCALE:GREGORIAN")
+    lines.append("X-WR-CALNAME:レアル・マドリード")
+    lines.append("X-WR-TIMEZONE:Asia/Tokyo")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%
